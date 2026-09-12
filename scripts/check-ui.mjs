@@ -1,0 +1,45 @@
+import { chromium } from '@playwright/test';
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+
+const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{})});
+const context=await browser.newContext({viewport:{width:1440,height:1000},locale:'en-US'});
+const page=await context.newPage(),errors=[];
+page.on('pageerror',e=>errors.push(e.message));
+await mkdir('outputs',{recursive:true});
+try{
+  await page.goto(process.env.APP_URL||'http://127.0.0.1:5173/',{waitUntil:'networkidle'});
+  await page.locator('.maplibregl-canvas').waitFor();
+  await page.locator('.station-row').first().waitFor();
+  await page.locator('[data-map-ready="true"]').waitFor({timeout:45000});
+  await page.screenshot({path:'outputs/desktop.png',fullPage:true});
+  await page.getByRole('button',{name:'PL',exact:true}).click();
+  await page.getByRole('heading',{name:'Powietrze wokół Ciebie.'}).waitFor();
+  await page.reload({waitUntil:'networkidle'});
+  assert.equal(await page.locator('html').getAttribute('lang'),'pl');
+  await page.getByRole('textbox').fill('AJE01BAPP');
+  await page.locator('.station-row').first().click();
+  await page.getByRole('region',{name:'Szczegóły czujnika'}).waitFor();
+  assert.match(await page.locator('.reading-hero strong').innerText(),/[0-9]/);
+  await page.screenshot({path:'outputs/station-pl.png',fullPage:true});
+  await page.getByRole('button',{name:'Zamknij szczegóły czujnika'}).click();
+  await page.getByRole('button',{name:'EN',exact:true}).click();
+  await page.getByRole('button',{name:'PM10',exact:true}).click();
+  await page.getByRole('button',{name:'Stations',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Stations',exact:true}).getAttribute('aria-pressed'),'true');
+  await page.getByRole('checkbox').uncheck();
+  await page.getByText('No matching stations',{exact:true}).waitFor();
+  await page.getByRole('checkbox').check();
+  await page.getByRole('textbox').fill('');
+  await page.getByRole('button',{name:'Show Poland',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Heatmap',exact:true}).click();
+  await page.screenshot({path:'outputs/mobile.png',fullPage:true});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('textbox').fill('AJE01BAPP');
+  await page.locator('.station-row').first().click();
+  await page.screenshot({path:'outputs/mobile-station.png',fullPage:true});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: desktop, mobile, real station, language persistence, search, filters, metric and heatmap controls.');
+}finally{await browser.close();}

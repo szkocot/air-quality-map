@@ -1,0 +1,9 @@
+node_modules
+.git
+data
+outputs
+dist
+.env*
+test-results
+playwright-report
+.openai

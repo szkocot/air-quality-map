@@ -1,0 +1,15 @@
+services:
+  air-quality:
+    build: .
+    ports:
+      - "${AIRMAP_BIND:-127.0.0.1}:${AIRMAP_PORT:-8080}:3000"
+    volumes:
+      - air-quality-data:/data
+    environment:
+      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-900000}
+      REQUEST_DELAY_MS: ${REQUEST_DELAY_MS:-500}
+    restart: unless-stopped
+    stop_grace_period: 40s
+
+volumes:
+  air-quality-data:
