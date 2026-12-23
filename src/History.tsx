@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import type { Observation, Language, Metric } from './types';
 import { copy, formatValue } from './i18n';
+import { fetchHistory, pagesMode } from './api';
 
 export default function History({
   id,
@@ -25,14 +26,10 @@ export default function History({
   const t = copy[lang];
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/stations/${encodeURIComponent(id)}/history`, {
-      signal: controller.signal,
-    })
-      .then((r) => {
-        if (!r.ok) throw Error();
-        return r.json();
-      })
-      .then((d) => setData(d.observations))
+    setData(null);
+    setError(false);
+    fetchHistory(id, controller.signal)
+      .then((d) => setData(d))
       .catch((e) => {
         if (e.name !== 'AbortError') setError(true);
       });
@@ -155,7 +152,9 @@ export default function History({
           </div>
         </>
       )}
-      <p className="footnote">{t.historyNote}</p>
+      <p className="footnote">
+        {pagesMode ? t.snapshotHistoryNote : t.historyNote}
+      </p>
     </section>
   );
 }

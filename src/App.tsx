@@ -30,6 +30,7 @@ import type { Map as MapInstance } from 'maplibre-gl';
 const AirMap = lazy(() => import('./Map'));
 const History = lazy(() => import('./History'));
 import { age, colorFor, copy, formatValue } from './i18n';
+import { fetchFeed, pagesMode } from './api';
 import type { Feed, Language, Metric, Station } from './types';
 
 function initialLanguage(): Language {
@@ -64,9 +65,7 @@ export default function App() {
     t = copy[lang];
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
-      const response = await fetch('/api/stations', { signal });
-      if (!response.ok) throw Error();
-      const data = await response.json();
+      const data = await fetchFeed(signal);
       setFeed(data);
       setError(false);
     } catch (e) {
@@ -109,6 +108,15 @@ export default function App() {
   const recent = stations.filter(
     (s) => !s.stale && Number.isFinite(s.values[metric]),
   );
+  const awaitingSnapshot =
+    pagesMode && feed?.providers.inpost?.state === 'awaiting_snapshot';
+  const collectedStatus = pagesMode
+    ? awaitingSnapshot || !feed?.generatedAt
+      ? t.awaitingSnapshot
+      : `${t.snapshotPublished}: ${age(feed.generatedAt, lang)}`
+    : recent.length
+      ? t.live
+      : t.collecting;
   const results = useMemo(
     () =>
       stations
@@ -197,7 +205,11 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="AirMap">
+        <a
+          className="brand"
+          href={import.meta.env.BASE_URL}
+          aria-label="AirMap"
+        >
           <span className="brand-symbol">
             <Wind size={23} />
           </span>
@@ -316,8 +328,8 @@ export default function App() {
             ) : !results.length ? (
               <div className="empty-state">
                 <Search size={25} />
-                <p>{t.empty}</p>
-                <small>{t.emptyHint}</small>
+                <p>{awaitingSnapshot ? t.awaitingSnapshot : t.empty}</p>
+                <small>{awaitingSnapshot ? t.snapshotHint : t.emptyHint}</small>
                 <button onClick={reset}>{t.reset}</button>
               </div>
             ) : (
@@ -337,7 +349,7 @@ export default function App() {
           </div>
           <div className="sidebar-footer">
             <span className={`status-dot ${recent.length ? 'live' : ''}`} />
-            <span>{recent.length ? t.live : t.collecting}</span>
+            <span>{collectedStatus}</span>
             <Wind size={15} />
           </div>
         </aside>
@@ -457,7 +469,7 @@ export default function App() {
             <span />
             {recent.length
               ? `${recent.length.toLocaleString(lang)} ${t.fresh}`
-              : t.collecting}
+              : collectedStatus}
           </div>
           {selected && (
             <section className="detail-panel" aria-label={t.details}>

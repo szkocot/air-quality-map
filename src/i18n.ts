@@ -64,6 +64,12 @@ export const copy = {
     mapError:
       'The basemap could not be loaded. Station data is still available in the list.',
     live: 'Collecting live data',
+    awaitingSnapshot: 'Waiting for the first published snapshot',
+    snapshotHint:
+      'The separate InPost collector has not published measurements yet.',
+    snapshotPublished: 'Snapshot published',
+    snapshotHistoryNote:
+      'History is published by a separate collector. Gaps mean no observation was collected.',
     updated: 'Data retrieved',
     readingsCount: 'observations',
     sensor: 'sensor',
@@ -136,6 +142,11 @@ export const copy = {
     mapError:
       'Nie udało się wczytać podkładu mapy. Odczyty są nadal dostępne na liście.',
     live: 'Zbieranie aktualnych danych',
+    awaitingSnapshot: 'Oczekiwanie na pierwszą publikację danych',
+    snapshotHint: 'Oddzielny kolektor InPost nie opublikował jeszcze pomiarów.',
+    snapshotPublished: 'Publikacja danych',
+    snapshotHistoryNote:
+      'Historię publikuje oddzielny kolektor. Przerwy oznaczają brak zebranych obserwacji.',
     updated: 'Dane pobrane',
     readingsCount: 'obserwacji',
     sensor: 'czujnik',

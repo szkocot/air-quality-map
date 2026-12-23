@@ -1,0 +1,62 @@
+name: Deploy AirMap to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: air-quality-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build:pages
+      - name: Load the last published collector snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/airmap"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/airmap-data" >/dev/null 2>"$RUNNER_TEMP/airmap/error"; then
+            gh release download airmap-data --repo "$GITHUB_REPOSITORY" --pattern airmap-snapshot.json.gz --dir "$RUNNER_TEMP/airmap"
+            npm run prepare:pages -- "$RUNNER_TEMP/airmap/airmap-snapshot.json.gz"
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/airmap/error"; then
+            npm run prepare:pages
+          else
+            cat "$RUNNER_TEMP/airmap/error" >&2
+            exit 1
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
