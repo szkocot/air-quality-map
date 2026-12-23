@@ -29,6 +29,14 @@ const validValues = (v) =>
         : [];
     }),
   );
+function measurementWindow(s, now) {
+  return timestamp(s.measuredFrom) &&
+    timestamp(s.measuredTo) &&
+    s.measuredFrom <= s.measuredTo &&
+    s.measuredTo <= now + 5 * 60000
+    ? { measuredFrom: s.measuredFrom, measuredTo: s.measuredTo }
+    : {};
+}
 function cleanStation(s, now) {
   if (
     !ID.test(s?.id) ||
@@ -52,12 +60,19 @@ function cleanStation(s, now) {
   for (const k of ['city', 'address', 'street', 'province', 'sourceLevel']) {
     if (typeof s[k] === 'string') station[k] = s[k];
   }
+  const window = measurementWindow(s, now);
   return {
     ...station,
+    ...window,
+    ...(timestamp(s.checkedAt) && s.checkedAt <= now
+      ? { checkedAt: s.checkedAt }
+      : {}),
     values: fetchedAt ? validValues(s.values) : {},
     fetchedAt,
     measuredAt: null,
-    stale: !fetchedAt || now - fetchedAt > 3600000,
+    stale:
+      !fetchedAt ||
+      now - Math.min(fetchedAt, window.measuredTo ?? fetchedAt) > 3600000,
     error:
       s.error === 'no_data' || s.error === 'upstream_error' ? s.error : null,
   };
@@ -92,6 +107,7 @@ function sanitize(snapshot) {
           .map((o) => ({
             fetchedAt: o.fetchedAt,
             values: validValues(o.values),
+            ...measurementWindow(o, generatedAt),
           }))
           .filter((o) => Object.keys(o.values).length > 0)
           .sort((a, b) => a.fetchedAt - b.fetchedAt),
@@ -104,6 +120,9 @@ function sanitize(snapshot) {
   return {
     version: 1,
     generatedAt,
+    ...(timestamp(snapshot.catalogAt) && snapshot.catalogAt <= generatedAt
+      ? { catalogAt: snapshot.catalogAt }
+      : {}),
     stations,
     history,
     providers: {
@@ -169,13 +188,14 @@ export async function loadSnapshot(path) {
     ),
   );
 }
-export async function writePagesData(snapshot, dir) {
+export async function writePagesData(snapshot, dir, paused = false) {
   const safe = snapshot === null ? null : sanitize(snapshot);
   const stations = safe?.stations ?? [];
   const providers = safe?.providers ?? {
     inpost: { state: 'awaiting_snapshot' },
     allegro: { state: 'unavailable', reason: 'source_unverified' },
   };
+  if (paused) providers.inpost = { ...providers.inpost, state: 'paused' };
   const generatedAt = safe?.generatedAt ?? 0;
   await mkdir(join(dir, 'history'), { recursive: true });
   for (const station of stations) {

@@ -11,10 +11,17 @@ export type Station = {
   values: Record<string, number>;
   fetchedAt: number | null;
   measuredAt: number | null;
+  measuredFrom?: number;
+  measuredTo?: number;
   stale: boolean;
   error?: string | null;
 };
-export type Observation = { fetchedAt: number; values: Record<string, number> };
+export type Observation = {
+  fetchedAt: number;
+  values: Record<string, number>;
+  measuredFrom?: number;
+  measuredTo?: number;
+};
 export type Feed = {
   stations: Station[];
   generatedAt: number;

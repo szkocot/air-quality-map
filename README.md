@@ -2,8 +2,8 @@
 
 A standalone air-quality map for Poland, with English and Polish interfaces,
 current particulate readings, a heatmap, and seven days of locally collected
-history. The public frontend runs on GitHub Pages. The collector can run on a
-separate host with Node.js 24+ or in the optional Docker container; no Home Assistant account required.
+history. The public frontend and scheduled collector run on GitHub. Local
+Node.js 24+ and Docker remain optional for self-hosting; no Home Assistant account required.
 
 **Provider status:** InPost works with live data. Allegro One is shown as unavailable:
 its public map blocks automated access from the development environment, and no
@@ -25,53 +25,37 @@ Coverage grows as the collector discovers and polls more sensor endpoints.
 
 Public frontend: **https://szkocot.github.io/air-quality-map/**
 
-GitHub Actions builds and publishes the frontend on each push to `main` and
-on manual dispatch. The browser only downloads static JSON (including station
-history); it never calls the InPost sensor endpoint or accesses SQLite.
-Pages shows an explicit waiting state before the first genuine snapshot.
-Old readings remain gray and are excluded from the heatmap after one hour.
+GitHub Actions builds and publishes the frontend on each push to `main`
+and on manual dispatch. The same workflow now collects public InPost data
+on a 15-minute schedule. No separate server, Docker, credentials outside the
+repository, or always-on laptop is required.
 
-### Separate collector (Docker not required)
+The new public Points `/air-sensors` endpoint was verified from a GitHub-hosted
+runner. The collector refreshes the sensor-equipped locker catalog daily and
+polls at most 500 stations per scheduled run, sequentially with at least one
+second between requests. The first run collects up to 60 readings; each round
+rotates through the least-recently checked stations, so initial coverage grows
+gradually. With roughly 4,000 stations, a complete pass takes about two hours
+(and can take longer if GitHub delays scheduled runs or the provider is slow).
+A 15-minute workflow schedule is **not** a 15-minute refresh guarantee for
+each station. Old readings stay gray and leave the heatmap after one hour.
 
-Use a host with Node 24+ and permitted access to the data source. GitHub-hosted
-runners are used solely for building the site, not collecting InPost readings,
-because InPost has blocked runner IPs. Do not retry from alternate routes to
-bypass a denial.
+The collector retains the real source measurement interval and retrieval time;
+the same measurement interval is not added to history twice. The project keeps
+two alternating compressed JSON assets in a dedicated `airmap-data` prerelease
+instead of writing measurement files to Git history. The data remains public
+and is not relicensed under the project's MIT license. The browser only reads
+static JSON, including station history, and never needs the InPost API.
 
-```sh
-npm run collect
-```
+If InPost responds with an access denial (401/403) or rate limit (429), the
+collector stops the round immediately and publishes a pause marker, preserving
+the last valid snapshot. Subsequent scheduled runs make no InPost requests.
+Resume only after the provider's restriction is resolved; remove the
+`airmap-paused.txt` asset from the dedicated prerelease and manually dispatch
+the workflow. Other collection failures keep the existing Pages deployment.
+No alternate endpoints, proxies or retries are used to bypass access controls.
 
-This runs the existing collector without exposing an HTTP port. The persistent
-SQLite database is at `data/air-quality.sqlite` (or `DB_PATH`). Keep the
-collector running for a rolling seven days of actual observations. To export
-an approved public dataset locally:
-
-```sh
-npm run snapshot
-```
-
-The exporter reads a consistent, read-only snapshot of SQLite, whitelists public
-station fields, includes no credentials or raw response payloads, and excludes
-observations older than seven days. It refuses to publish an empty or malformed
-snapshot. Review the source's data reuse terms before publishing.
-
-Once a collector host has been configured and the data is approved for public
-publication, authenticate GitHub CLI on that host with repository-scoped
-Contents and Actions write permissions, then run:
-
-```sh
-bash scripts/publish-snapshot.sh
-```
-
-The script replaces one compressed JSON asset in the dedicated `airmap-data`
-prerelease (not the SQLite file or the Git history), then dispatches the Pages
-workflow. Run it periodically, e.g. every 30 minutes, with only one publisher
-at a time. If upload or validation fails, the last published site remains
-unchanged; measured time is never invented.
-
-In Settings → Pages, select **GitHub Actions** as the publishing source once.
-For a local static build (without a snapshot):
+To test a local Pages build without live measurements:
 
 ```sh
 npm ci
@@ -82,6 +66,9 @@ npx vite preview --mode pages
 
 Open the preview at `/air-quality-map/`. To preview a real snapshot pass its
 path to `npm run prepare:pages -- /path/to/airmap-snapshot.json.gz`.
+The original local SQLite collector and its export command remain available
+for optional self-hosting (see below); do not run a separate publisher in
+parallel with the GitHub-hosted collector.
 
 ## Run locally with Docker (optional)
 
@@ -116,8 +103,8 @@ AIRMAP_BIND=0.0.0.0 AIRMAP_PORT=8080 docker compose up -d
   Its colors are not an interpolated concentration forecast or a regulatory AQI.
 - Exact station readings use µg/m³. Gray markers indicate missing or old readings.
   The heatmap excludes readings retrieved more than one hour ago.
-- InPost does not provide a sampling timestamp through this endpoint. The app
-  shows retrieval time, explicitly distinguishing it from an unknown sampling time.
+- The GitHub collector uses the source measurement interval and separately shows
+  retrieval time. The legacy local collector does not provide a measured interval.
 - Missing values stay missing. History includes actual retrieval observations;
   gaps longer than an hour are not joined by a trend line.
 
@@ -181,6 +168,7 @@ frontend build tools are excluded. SQLite is provided by Node itself.
 
 ## Sources and credits
 
+- Public InPost sensor measurements and parcel locker metadata: [InPost](https://inpost.pl/). Measurements remain subject to the source’s terms.
 - InPost endpoint and parsing approach adapted from
   [CyberDeer/InPost-Air](https://github.com/CyberDeer/InPost-Air), MIT licensed.
   See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -99,7 +99,11 @@ export default function App() {
       inpost
         ? (feed?.stations || []).map((s) => ({
             ...s,
-            stale: s.stale || !s.fetchedAt || now - s.fetchedAt > 3600000,
+            stale:
+              s.stale ||
+              !s.fetchedAt ||
+              now - Math.min(s.fetchedAt, s.measuredTo ?? s.fetchedAt) >
+                3600000,
           }))
         : [],
     [feed, inpost, now],
@@ -108,12 +112,14 @@ export default function App() {
   const recent = stations.filter(
     (s) => !s.stale && Number.isFinite(s.values[metric]),
   );
-  const awaitingSnapshot =
-    pagesMode && feed?.providers.inpost?.state === 'awaiting_snapshot';
+  const paused = pagesMode && feed?.providers.inpost?.state === 'paused';
+  const awaitingSnapshot = pagesMode && !feed?.generatedAt;
   const collectedStatus = pagesMode
-    ? awaitingSnapshot || !feed?.generatedAt
-      ? t.awaitingSnapshot
-      : `${t.snapshotPublished}: ${age(feed.generatedAt, lang)}`
+    ? paused
+      ? t.collectionPaused
+      : awaitingSnapshot || !feed?.generatedAt
+        ? t.awaitingSnapshot
+        : `${t.snapshotPublished}: ${age(feed.generatedAt, lang)}`
     : recent.length
       ? t.live
       : t.collecting;
@@ -328,7 +334,13 @@ export default function App() {
             ) : !results.length ? (
               <div className="empty-state">
                 <Search size={25} />
-                <p>{awaitingSnapshot ? t.awaitingSnapshot : t.empty}</p>
+                <p>
+                  {awaitingSnapshot
+                    ? paused
+                      ? t.collectionPaused
+                      : t.awaitingSnapshot
+                    : t.empty}
+                </p>
                 <small>{awaitingSnapshot ? t.snapshotHint : t.emptyHint}</small>
                 <button onClick={reset}>{t.reset}</button>
               </div>
@@ -521,7 +533,11 @@ export default function App() {
                     : t.pending}
                 </span>
               </div>
-              <p className="sampling-note">{t.unknownTime}</p>
+              <p className="sampling-note">
+                {selected.measuredFrom && selected.measuredTo
+                  ? `${t.measurementWindow}: ${new Intl.DateTimeFormat(lang, { dateStyle: 'short', timeStyle: 'short' }).format(selected.measuredFrom)} – ${new Intl.DateTimeFormat(lang, { dateStyle: 'short', timeStyle: 'short' }).format(selected.measuredTo)}`
+                  : t.unknownTime}
+              </p>
               <div className="weather">
                 <div>
                   <Thermometer size={17} />

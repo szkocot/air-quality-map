@@ -3,7 +3,14 @@ name: Deploy AirMap to GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      collect:
+        description: Collect the next batch before deployment
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -13,7 +20,77 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    outputs:
+      skip: ${{ steps.collect.outputs.skip }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Fetch previous normalized snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/get-snapshot-assets.sh "$RUNNER_TEMP/airmap"
+      - name: Collect a bounded rotating batch
+        id: collect
+        env:
+          EVENT: ${{ github.event_name }}
+          REQUESTED: ${{ inputs.collect }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          input="$RUNNER_TEMP/airmap"
+          output="$RUNNER_TEMP/new"
+          if [ -f "$input/airmap-paused.txt" ]; then
+            echo "Collection is paused after a source denial; no request made."
+            if [ "$EVENT" = schedule ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+            exit 0
+          fi
+          if compgen -G "$input/airmap-snapshot*.json.gz" > /dev/null; then
+            if [ "$EVENT" = push ] || { [ "$EVENT" = workflow_dispatch ] && [ "$REQUESTED" = false ]; }; then
+              echo "Code-only deployment reuses last snapshot."
+              exit 0
+            fi
+            limit=500
+          else
+            if [ "$EVENT" = workflow_dispatch ] && [ "$REQUESTED" = false ]; then exit 0; fi
+            limit=60
+          fi
+          asset="$(node scripts/collect-public.mjs "$input" "$output" "$limit")"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+      - name: Publish completed snapshot or access pause marker
+        if: steps.collect.outputs.asset != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ steps.collect.outputs.asset }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ASSET" in
+            airmap-snapshot-a.json.gz|airmap-snapshot-b.json.gz|airmap-paused.txt) ;;
+            *) echo "Unexpected asset name"; exit 1 ;;
+          esac
+          file="$RUNNER_TEMP/new/$ASSET"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/airmap-data" >/dev/null 2>"$RUNNER_TEMP/release-error"; then
+            gh release upload airmap-data "$file" --repo "$GITHUB_REPOSITORY" --clobber
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/release-error"; then
+            gh release create airmap-data "$file" --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "AirMap data snapshot" --notes "Normalized rolling sensor snapshots, not a software release."
+          else
+            cat "$RUNNER_TEMP/release-error" >&2
+            exit 1
+          fi
+
   build:
+    needs: collect
+    if: needs.collect.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -28,25 +105,17 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build:pages
-      - name: Load the last published collector snapshot
+      - name: Load latest published snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/airmap"
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/airmap-data" >/dev/null 2>"$RUNNER_TEMP/airmap/error"; then
-            gh release download airmap-data --repo "$GITHUB_REPOSITORY" --pattern airmap-snapshot.json.gz --dir "$RUNNER_TEMP/airmap"
-            npm run prepare:pages -- "$RUNNER_TEMP/airmap/airmap-snapshot.json.gz"
-          elif grep -q 'HTTP 404' "$RUNNER_TEMP/airmap/error"; then
-            npm run prepare:pages
-          else
-            cat "$RUNNER_TEMP/airmap/error" >&2
-            exit 1
-          fi
+          bash scripts/get-snapshot-assets.sh "$RUNNER_TEMP/airmap"
+          npm run prepare:pages -- --directory "$RUNNER_TEMP/airmap"
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
