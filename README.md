@@ -134,3 +134,7 @@ No public website deployment has been configured yet.
   contributors. Basemap tiles require internet access; no API key is needed.
 - Typography: DM Sans and Manrope, with local sans-serif fallbacks.
 - [Allegro API discussion](https://spolecznosc.allegro.pl/t5/ekogadka/czujniki-jako%C5%9Bci-powietrza-allegro-one-box-api/td-p/1043933).
+
+## License
+
+The project's original code is licensed under the [MIT License](LICENSE). Third-party code and data remain subject to their respective licenses and attribution requirements; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and Sources and credits above.
