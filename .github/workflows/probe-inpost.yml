@@ -1,0 +1,31 @@
+name: Probe public InPost sensor API
+on:
+  push:
+    branches: [probe/inpost-public-api]
+    paths: ['.github/workflows/probe-inpost.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm one public sensor response without retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl -sS --max-time 20 --max-filesize 1048576 -o "$RUNNER_TEMP/reading.json" -w '%{http_code}' 'https://api-pl-points.easypack24.net/v1/points/AJE01BAPP/air-sensors')"
+          echo "HTTP $status"
+          if [ "$status" != 200 ]; then
+            echo "Public API not available on this runner. Stopping; no retry."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os, math
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'reading.json')) as f:
+              current = json.load(f)['current']
+          values = current['values']
+          pm = [v for v in values if v.get('name') in ('PM25','PM10') and isinstance(v.get('value'),(int,float)) and math.isfinite(v['value']) and v['value']>=0]
+          assert pm, 'No numeric PM measurements'
+          assert current.get('fromDateTime') and current.get('tillDateTime'), 'No measurement interval'
+          print("VALID_PM_FIELDS:", len(pm), "; measurement interval present.")
+          PY
